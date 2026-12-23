@@ -1,4 +1,4 @@
-# Unreleased
+# 0.3.0
 
 - [Breaking][Changed] Requires Daggerheart system 2.14.1 or later.
 - [Added] Rule targets for the target's Major and Severe thresholds, on characters and adversaries. Removing from them makes the actor's hits count as Major or Severe sooner.
