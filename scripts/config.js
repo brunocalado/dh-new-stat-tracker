@@ -499,20 +499,26 @@ export function registerDaggerheartMenuButton() {
  * open sheets through its onChange, the settings windows' saves included.
  * Called during the `init` hook.
  * @param {Function} refreshCallback - Called whenever a visual setting changes so all open sheets re-render.
+ * @param {Function} applyMaxCallback - Called as well when a character tracker is enabled or its maximum
+ *   changes. Kept apart because it evaluates rules, which a new color must not do.
  */
-export function registerModuleSettings(refreshCallback) {
+export function registerModuleSettings(refreshCallback, applyMaxCallback) {
     // --- CHARACTER TRACKER SETTINGS (hidden from the standard settings menu) ---
     // The same field list is registered once per tracker, mapped to that tracker's
     // concrete keys. Tracker 2 overrides a few defaults (notably `enabled: false`).
     for (const tracker of CHARACTER_TRACKERS) {
         for (const [field, type, defaultValue] of TRACKER_SETTING_FIELDS) {
             const value = field in tracker.defaults ? tracker.defaults[field] : defaultValue;
+            const affectsMax = field === 'enabled' || field === 'attributeMax';
             game.settings.register(MODULE_ID, tracker.keys[field], {
                 scope: 'world',
                 config: false,
                 type,
                 default: value,
-                onChange: refreshCallback
+                onChange: () => {
+                    refreshCallback();
+                    if (affectsMax) applyMaxCallback();
+                }
             });
         }
     }

@@ -95,6 +95,9 @@ export const CHARACTER_TRACKERS = [
     }
 ];
 
+/** Every actor flag that holds a tracker's value. */
+export const VALUE_FLAG_KEYS = [...CHARACTER_TRACKERS.map(t => t.flagKey), ADV_FLAG_KEY];
+
 /**
  * All Font Awesome icon classes available for pip customisation.
  * The first entry is an empty string representing the default (skull) icon.

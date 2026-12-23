@@ -1,6 +1,9 @@
 # Unreleased
 
 - [Breaking][Changed] Requires Daggerheart system 2.14.1 or later.
+- [Fixed] Rule effects keep the right amount when a tracker's maximum is lowered or raised, when several pips change at once, and when pips are clicked quickly.
+- [Fixed] Rules on adversaries no longer mix up two tokens of the same adversary.
+- [Changed] A duplicated or imported actor keeps its tracker values instead of starting over.
 
 
 # 0.2.0

@@ -7,13 +7,18 @@
  * 4. Operational Applications (Status and Config per Actor).
  */
 
-import { MODULE_ID, ADV_FLAG_KEY, MAX_POSSIBLE_VALUE, ADV_MAX_POSSIBLE_VALUE, CHARACTER_TRACKERS } from './constants.js';
+import { MODULE_ID, ADV_FLAG_KEY, MAX_POSSIBLE_VALUE, ADV_MAX_POSSIBLE_VALUE, CHARACTER_TRACKERS, VALUE_FLAG_KEYS } from './constants.js';
 import { registerModuleSettings, registerDaggerheartMenuButton } from './config.js';
+import { CHARACTER_RULE_TARGETS, ADVERSARY_RULE_TARGETS, readRules, evaluateRules } from './rules.js';
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
-// Tracks the previous pip value per actor+tracker for rule evaluation
-const _previousValues = new Map();
+// The tracker values each actor held before its latest change, which the rules need and updateActor no
+// longer has. Reading them in preUpdateActor alone is not enough: with two quick clicks the second is
+// requested before the first is applied. So preUpdateActor only fills in what is still unknown, and
+// from there every applied change, whoever made it, keeps the values current. Keyed by document, not
+// by id: the actors of unlinked tokens share the id of their base actor.
+const _knownValues = new WeakMap();
 
 /**
  * Resolves a character tracker definition by its 1-based index.
@@ -24,22 +29,12 @@ function _getTrackerByIndex(index) {
     return CHARACTER_TRACKERS.find(t => t.index === Number(index));
 }
 
-/**
- * Builds the `_previousValues` map key for an actor + character tracker.
- * @param {string} actorId
- * @param {object} tracker - A {@link CHARACTER_TRACKERS} entry.
- * @returns {string}
- */
-function _prevKey(actorId, tracker) {
-    return `${actorId}_t${tracker.index}`;
-}
-
 /* -------------------------------------------- */
 /* Initialization                               */
 /* -------------------------------------------- */
 
 Hooks.once('init', () => {
-    registerModuleSettings(_refreshAllSheets);
+    registerModuleSettings(_refreshAllSheets, _applyMaxToCharacters);
     registerDaggerheartMenuButton();
 });
 
@@ -103,173 +98,9 @@ function _getAdvSettings() {
     };
 }
 
-/* -------------------------------------------- */
-/* Rule Evaluation & Active Effects             */
-/* -------------------------------------------- */
-
-// The system keeps one flat roll bonus and one flat damage bonus; what a bonus applies to (an
-// action type, a damage type) is an effect conditional, not a sub-key of the path.
-const RULE_TARGET_MAP = {
-    hope:      { key: 'system.resources.hope.max',      name: 'DHStatTracker: Hope' },
-    hpMax:     { key: 'system.resources.hitPoints.max',  name: 'DHStatTracker: HP' },
-    stressMax: { key: 'system.resources.stress.max',     name: 'DHStatTracker: Stress' },
-    scars:        { key: 'system.scars',             name: 'DHStatTracker: Scars' },
-    evasion:      { key: 'system.evasion',           name: 'DHStatTracker: Evasion' },
-    spellcasting: { key: 'system.bonuses.roll.bonus', name: 'DHStatTracker: Spellcasting',
-                    conditionals: [{ type: 'actionType', actionTypes: ['spellcast'] }] }
-};
-
-const ADV_RULE_TARGET_MAP = {
-    stressMax:      { key: 'system.resources.stress.max',     name: 'DHStatTracker: Stress' },
-    hpMax:          { key: 'system.resources.hitPoints.max',  name: 'DHStatTracker: HP' },
-    attackBonus:    { key: 'system.bonuses.roll.bonus',       name: 'DHStatTracker: Attack Bonus',
-                      conditionals: [{ type: 'actionType', actionTypes: ['attack'] }] },
-    critical:       { key: 'system.criticalThreshold',        name: 'DHStatTracker: Critical', invertAction: true },
-    physicalDmg:    { key: 'system.bonuses.damage.bonus',     name: 'DHStatTracker: Physical Damage',
-                      conditionals: [{ type: 'damageType', damageType: 'physical' }] },
-    magicalDmg:     { key: 'system.bonuses.damage.bonus',     name: 'DHStatTracker: Magical Damage',
-                      conditionals: [{ type: 'damageType', damageType: 'magical' }] },
-    majorThreshold: { key: 'system.damageThresholds.major',   name: 'DHStatTracker: Major Threshold' },
-    severeThreshold:{ key: 'system.damageThresholds.severe',  name: 'DHStatTracker: Severe Threshold' }
-};
-
-function _getRules(tracker) {
-    try {
-        return JSON.parse(game.settings.get(MODULE_ID, tracker.keys.trackerRules) || '[]');
-    } catch { return []; }
-}
-
-function _getAdvRules() {
-    try {
-        return JSON.parse(game.settings.get(MODULE_ID, 'advTrackerRules') || '[]');
-    } catch { return []; }
-}
-
-/**
- * The `system` data of a rule's effect, in the system's own shape (`system.changes` with a change
- * `type`). `conditionals` is always written, on updates too: the system migrates any effect data
- * that carries changes but no conditionals by rebuilding the conditionals from the change keys,
- * which turns them into `[]` for a flat key and would silently drop a "spellcast only" or
- * "physical damage only" restriction.
- * @param {object} target - A {@link RULE_TARGET_MAP} / {@link ADV_RULE_TARGET_MAP} entry.
- * @param {number} value
- * @returns {object}
- */
-function _effectSystemData(target, value) {
-    return {
-        changes: [{ key: target.key, type: 'add', value, phase: 'initial', priority: null }],
-        conditionals: target.conditionals ?? []
-    };
-}
-
-async function _applyRuleEffect(actor, rule, times = 1, targetMap = RULE_TARGET_MAP, isReversal = false) {
-    const target = targetMap[rule.target];
-    if (!target) return;
-
-    const existing = actor.effects.find(e => e.getFlag(MODULE_ID, 'ruleId') === rule.id);
-    // For inverted targets (like Critical), flip the delta direction
-    const invertDelta = target.invertAction ? -1 : 1;
-    const delta = (rule.action === 'add' ? times : -times) * invertDelta;
-
-    if (existing) {
-        const newVal = (Number(existing.system.changes[0]?.value) || 0) + delta;
-        if (newVal === 0) await existing.delete();
-        else await existing.update({ system: _effectSystemData(target, newVal) });
-        return;
-    }
-
-    // Reversals undo existing AEs — if none exists, there is nothing to reverse
-    if (isReversal) return;
-
-    await actor.createEmbeddedDocuments('ActiveEffect', [{
-        name: target.name,
-        type: 'base',
-        img: 'icons/magic/symbols/chevron-elipse-circle-blue.webp',
-        description: '<p>Daggerheart: Custom Stat Tracker</p>',
-        system: _effectSystemData(target, delta),
-        flags: { [MODULE_ID]: { ruleId: rule.id } }
-    }]);
-}
-
-function _reverseAction(action) {
-    return action === 'add' ? 'remove' : 'add';
-}
-
-async function _evaluateRulesInternal(actor, oldValue, newValue, effectiveMax, rules, targetMap) {
-    if (!rules.length) return;
-
-    const delta = newValue - oldValue;
-
-    for (const rule of rules) {
-        switch (rule.trigger) {
-            case 'mark':
-                if (delta > 0) {
-                    await _applyRuleEffect(actor, rule, delta, targetMap);
-                } else if (delta < 0) {
-                    const reversed = { ...rule, action: _reverseAction(rule.action) };
-                    await _applyRuleEffect(actor, reversed, Math.abs(delta), targetMap, true);
-                }
-                break;
-            case 'unmark':
-                if (delta < 0) {
-                    await _applyRuleEffect(actor, rule, Math.abs(delta), targetMap);
-                } else if (delta > 0) {
-                    const reversed = { ...rule, action: _reverseAction(rule.action) };
-                    await _applyRuleEffect(actor, reversed, delta, targetMap, true);
-                }
-                break;
-            case 'maximum':
-                if (newValue === effectiveMax && oldValue !== effectiveMax) {
-                    await _applyRuleEffect(actor, rule, 1, targetMap);
-                } else if (oldValue === effectiveMax && newValue !== effectiveMax) {
-                    const reversed = { ...rule, action: _reverseAction(rule.action) };
-                    await _applyRuleEffect(actor, reversed, 1, targetMap, true);
-                }
-                break;
-            case 'minimum':
-                if (newValue === 0 && oldValue !== 0) {
-                    await _applyRuleEffect(actor, rule, 1, targetMap);
-                } else if (oldValue === 0 && newValue !== 0) {
-                    const reversed = { ...rule, action: _reverseAction(rule.action) };
-                    await _applyRuleEffect(actor, reversed, 1, targetMap, true);
-                }
-                break;
-        }
-    }
-}
-
-async function _evaluateRules(actor, oldValue, newValue, effectiveMax, tracker) {
-    return _evaluateRulesInternal(actor, oldValue, newValue, effectiveMax, _getRules(tracker), RULE_TARGET_MAP);
-}
-
-async function _evaluateAdvRules(actor, oldValue, newValue, effectiveMax) {
-    return _evaluateRulesInternal(actor, oldValue, newValue, effectiveMax, _getAdvRules(), ADV_RULE_TARGET_MAP);
-}
-
 // Saving a tracker configuration writes ~20 settings, each firing its onChange; the debounce
-// collapses them into one clamp pass and one render per open sheet.
-const _refreshAllSheets = foundry.utils.debounce(async () => {
-    // Data Consistency: Clamp each enabled tracker's value if its Max was reduced (GM Only)
-    if (game.user.isGM) {
-        const linkedActors = new Set(game.users.map(u => u.character).filter(a => a));
-
-        for (const actor of linkedActors) {
-            if (actor.type !== 'character') continue;
-
-            for (const tracker of CHARACTER_TRACKERS) {
-                if (!game.settings.get(MODULE_ID, tracker.keys.enabled)) continue;
-
-                const settings = _getSettings(tracker);
-                const current = actor.getFlag(MODULE_ID, tracker.flagKey) ?? 0;
-                const effectiveMax = _getActorMax(actor, settings.max, tracker.modifierKey);
-
-                if (current > effectiveMax) {
-                    await actor.setFlag(MODULE_ID, tracker.flagKey, effectiveMax);
-                }
-            }
-        }
-    }
-
+// collapses them into one render per open sheet.
+const _refreshAllSheets = foundry.utils.debounce(() => {
     // ApplicationV2 sheets are tracked in foundry.applications.instances, not ui.windows (which
     // holds only legacy v1 apps and is empty here), and the map holds only open apps.
     for (const app of foundry.applications.instances.values()) {
@@ -279,6 +110,34 @@ const _refreshAllSheets = foundry.utils.debounce(async () => {
         }
     }
 }, 100);
+
+// Debounced like the refresh above: enabling a tracker and changing its maximum can come in one save.
+const _applyMaxToCharacters = foundry.utils.debounce(async () => {
+    // One client only, or every connected GM would write the same clamp.
+    if (!game.user.isActiveGM) return;
+
+    const characters = new Set(game.users.map(u => u.character).filter(a => a?.type === 'character'));
+    for (const actor of characters) {
+        for (const tracker of CHARACTER_TRACKERS) {
+            if (game.settings.get(MODULE_ID, tracker.keys.enabled)) await _applyMax(actor, tracker);
+        }
+    }
+}, 100);
+
+/**
+ * Brings an actor in line with a tracker's effective maximum after that maximum changed: clamps the
+ * value, or re-evaluates the rules that watch the maximum.
+ * @param {Actor} actor
+ * @param {object} tracker - A {@link CHARACTER_TRACKERS} entry.
+ */
+async function _applyMax(actor, tracker) {
+    const max = _getActorMax(actor, _getSettings(tracker).max, tracker.modifierKey);
+    const value = actor.getFlag(MODULE_ID, tracker.flagKey) ?? 0;
+    // The write goes through updateActor, which evaluates the rules.
+    if (value > max) return actor.setFlag(MODULE_ID, tracker.flagKey, max);
+    return evaluateRules(actor, { oldValue: value, newValue: value, max },
+        readRules(tracker.keys.trackerRules), CHARACTER_RULE_TARGETS);
+}
 
 /**
  * Resolves an actor's effective max for a tracker, applying its per-actor modifier flag.
@@ -314,14 +173,16 @@ function _isTrackerVisibleForUser(actor, tracker) {
 
 Hooks.on('preCreateActor', (actor, _data, _options, _userId) => {
     if (actor.type === 'character') {
-        // Seed every character tracker's value flag so new actors start consistently.
+        // Seed every character tracker's value flag so new actors start consistently. A duplicated or
+        // imported actor keeps the value it arrives with, which its rule effects already match.
         const updates = {};
         for (const tracker of CHARACTER_TRACKERS) {
+            if (actor.getFlag(MODULE_ID, tracker.flagKey) !== undefined) continue;
             const settings = _getSettings(tracker);
             updates[`flags.${MODULE_ID}.${tracker.flagKey}`] = settings.inverted ? settings.max : 0;
         }
         actor.updateSource(updates);
-    } else if (actor.type === 'adversary') {
+    } else if (actor.type === 'adversary' && actor.getFlag(MODULE_ID, ADV_FLAG_KEY) === undefined) {
         const advSettings = _getAdvSettings();
         const initialValue = advSettings.inverted ? advSettings.max : 0;
         actor.updateSource({
@@ -596,7 +457,6 @@ function _attachAdversaryListeners(section, actor, maxValue) {
         const current = actor.getFlag(MODULE_ID, ADV_FLAG_KEY) ?? 0;
         const newValue = Math.max(0, Math.min(maxValue, (current === clicked) ? clicked - 1 : clicked));
 
-        _previousValues.set(`adv_${actor.id}`, current);
         await actor.setFlag(MODULE_ID, ADV_FLAG_KEY, newValue);
     });
 
@@ -609,7 +469,6 @@ function _attachAdversaryListeners(section, actor, maxValue) {
         const current = actor.getFlag(MODULE_ID, ADV_FLAG_KEY) ?? 0;
         const newValue = Math.max(0, current - 1);
 
-        _previousValues.set(`adv_${actor.id}`, current);
         await actor.setFlag(MODULE_ID, ADV_FLAG_KEY, newValue);
     });
 }
@@ -742,7 +601,6 @@ function _attachListeners(section, actor, maxValue, tracker) {
             foundry.audio.AudioHelper.play({src: s.pipClickSound, volume: s.pipClickVolume, autoplay: true, loop: false}, false);
         }
 
-        _previousValues.set(_prevKey(actor.id, tracker), current);
         await actor.setFlag(MODULE_ID, tracker.flagKey, newValue);
     });
 
@@ -760,7 +618,6 @@ function _attachListeners(section, actor, maxValue, tracker) {
             foundry.audio.AudioHelper.play({src: s.pipClickSound, volume: s.pipClickVolume, autoplay: true, loop: false}, false);
         }
 
-        _previousValues.set(_prevKey(actor.id, tracker), current);
         await actor.setFlag(MODULE_ID, tracker.flagKey, newValue);
     });
 }
@@ -788,38 +645,54 @@ function _createCardContent(title, actorName, displayValue, statusText, colorSha
     </div>`;
 }
 
-Hooks.on('updateActor', async (actor, changes, _options, userId) => {
-    // Only process update on the client that made the change
+Hooks.on('preUpdateActor', (actor, changes) => {
+    const changed = changes.flags?.[MODULE_ID];
+    if (!changed) return;
+
+    const known = _knownValues.get(actor) ?? {};
+    for (const key of VALUE_FLAG_KEYS) {
+        if (key in changed) known[key] ??= actor.getFlag(MODULE_ID, key) ?? 0;
+    }
+    _knownValues.set(actor, known);
+});
+
+Hooks.on('updateActor', (actor, changes, _options, userId) => {
+    const changed = changes.flags?.[MODULE_ID];
+    if (!changed) return;
+
+    const known = _knownValues.get(actor) ?? {};
+    const previous = { ...known };
+    // Read from the actor, not from the changes, which hold a deletion operator after an unsetFlag.
+    for (const key of VALUE_FLAG_KEYS) {
+        if (key in changed) known[key] = actor.getFlag(MODULE_ID, key) ?? 0;
+    }
+    _knownValues.set(actor, known);
+
+    // The rest runs only on the client that made the change.
     if (game.user.id !== userId) return;
 
     // --- Adversary Tracker Rule Evaluation ---
-    const advNewValue = foundry.utils.getProperty(changes, `flags.${MODULE_ID}.${ADV_FLAG_KEY}`);
-    if (advNewValue !== undefined && actor.type === 'adversary') {
-        const advSettings = _getAdvSettings();
-        const advOldValue = _previousValues.get(`adv_${actor.id}`) ?? 0;
-        _previousValues.delete(`adv_${actor.id}`);
-        if (advOldValue !== advNewValue) {
-            await _evaluateAdvRules(actor, advOldValue, advNewValue, advSettings.max);
-        }
+    // Nothing is known about an actor that never went through preUpdateActor, such as an unlinked
+    // token's right after its changes are reverted, which removes the rule effects as well.
+    if (actor.type === 'adversary' && ADV_FLAG_KEY in changed && ADV_FLAG_KEY in previous) {
+        const state = { oldValue: previous[ADV_FLAG_KEY], newValue: known[ADV_FLAG_KEY], max: _getAdvSettings().max };
+        evaluateRules(actor, state, readRules('advTrackerRules'), ADVERSARY_RULE_TARGETS);
     }
 
     // --- Character Trackers ---
     if (actor.type !== 'character') return;
 
     for (const tracker of CHARACTER_TRACKERS) {
-        const newValue = foundry.utils.getProperty(changes, `flags.${MODULE_ID}.${tracker.flagKey}`);
-        if (newValue === undefined) continue;
+        if (!(tracker.flagKey in changed)) continue;
         if (!game.settings.get(MODULE_ID, tracker.keys.enabled)) continue;
 
+        const newValue = known[tracker.flagKey];
         const settings = _getSettings(tracker);
         const effectiveMax = _getActorMax(actor, settings.max, tracker.modifierKey);
 
-        // Evaluate rules using the stored previous value
-        const prevKey = _prevKey(actor.id, tracker);
-        const oldValue = _previousValues.get(prevKey) ?? 0;
-        _previousValues.delete(prevKey);
-        if (oldValue !== newValue) {
-            await _evaluateRules(actor, oldValue, newValue, effectiveMax, tracker);
+        if (tracker.flagKey in previous) {
+            const state = { oldValue: previous[tracker.flagKey], newValue, max: effectiveMax };
+            evaluateRules(actor, state, readRules(tracker.keys.trackerRules), CHARACTER_RULE_TARGETS);
         }
 
         const valueDisplay = String(newValue);
@@ -964,7 +837,6 @@ class TrackerStatusApp extends HandlebarsApplicationMixin(ApplicationV2) {
         // Clamp value
         newValue = Math.max(0, Math.min(effectiveMax, newValue));
 
-        _previousValues.set(_prevKey(actor.id, tracker), current);
         await actor.setFlag(MODULE_ID, tracker.flagKey, newValue);
         this.render();
     }
@@ -1080,11 +952,7 @@ class TrackerConfigApp extends HandlebarsApplicationMixin(ApplicationV2) {
         if (action === 'increase' && newEffectiveMax > MAX_POSSIBLE_VALUE) return;
 
         await actor.setFlag(MODULE_ID, this.tracker.modifierKey, modifier);
-
-        const current = actor.getFlag(MODULE_ID, this.tracker.flagKey) ?? 0;
-        if (current > newEffectiveMax) {
-            await actor.setFlag(MODULE_ID, this.tracker.flagKey, newEffectiveMax);
-        }
+        await _applyMax(actor, this.tracker);
 
         this.render();
         if (trackerStatusApp) trackerStatusApp.render();
@@ -1162,7 +1030,6 @@ window.DHStatTracker = {
             return;
         }
 
-        _previousValues.set(_prevKey(actor.id, tracker), current);
         await actor.setFlag(MODULE_ID, tracker.flagKey, newValue);
     }
 };
