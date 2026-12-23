@@ -1,3 +1,11 @@
+/*!
+ * Daggerheart: Custom Stat Tracker
+ * 2026 https://github.com/brunocalado
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 3.
+ */
+
 /* ============================================================
    tracker-injection.css — Tracker UI injected into actor sheets.
    Scoped under .daggerheart.sheet.actor because the tracker
