@@ -1,0 +1,19 @@
+<div class="config-card">
+    <h3><i class="fas fa-scroll"></i> Pip Event Rules</h3>
+    <span class="hint" style="margin-bottom: 10px; display: block;">
+        Define rules that apply Active Effects to the {{subject}} when pip events occur.
+    </span>
+
+    <div class="rules-list">
+        {{#each rules}}
+        {{> "modules/dh-new-stat-tracker/templates/partials/rule-row.hbs" rule=this}}
+        {{/each}}
+    </div>
+
+    <!-- The blank row that "Add Rule" clones -->
+    <template>{{> "modules/dh-new-stat-tracker/templates/partials/rule-row.hbs" rule=null}}</template>
+
+    <button type="button" class="rule-add-btn" data-action="addRule">
+        <i class="fas fa-plus"></i> Add Rule
+    </button>
+</div>

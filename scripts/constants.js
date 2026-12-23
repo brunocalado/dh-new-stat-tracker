@@ -50,15 +50,31 @@ export const TRACKER_SETTING_FIELDS = [
     ['hideFromPlayers', Boolean, false]
 ];
 
+/** The adversary tracker's settings, in the same shape as {@link TRACKER_SETTING_FIELDS}. */
+export const ADVERSARY_SETTING_FIELDS = [
+    ['attributeName', String, 'Tracker'],
+    ['attributeMax', Number, 6],
+    ['attributeInverted', Boolean, false],
+    ['attributeIcon', String, 'fa-solid fa-skull'],
+    ['attributeColor', String, '#e54e4e'],
+    ['iconColor', String, '#e54e4e'],
+    ['enableCustomBackground', Boolean, false],
+    ['customBackgroundColor', String, '#18162e'],
+    ['enableCustomBorder', Boolean, false],
+    ['customBorderColor', String, '#f3c267'],
+    ['trackerRules', String, '[]']
+];
+
 /**
  * Builds the concrete setting-key map for a tracker from a prefix.
  * Tracker 1 uses an empty prefix so its keys match the legacy names (backwards
  * compatible with existing worlds); tracker 2 uses a `t2` prefix.
  * @param {string} prefix - Camel-case prefix, or '' for the legacy tracker.
+ * @param {Array<[string, Function, *]>} fields - {@link TRACKER_SETTING_FIELDS} or {@link ADVERSARY_SETTING_FIELDS}.
  * @returns {Object<string, string>} Map of logical field name → concrete setting key.
  */
-function _buildTrackerKeys(prefix) {
-    return Object.fromEntries(TRACKER_SETTING_FIELDS.map(([field]) => {
+function _buildTrackerKeys(prefix, fields) {
+    return Object.fromEntries(fields.map(([field]) => {
         const key = prefix ? prefix + field.charAt(0).toUpperCase() + field.slice(1) : field;
         return [field, key];
     }));
@@ -80,7 +96,7 @@ export const CHARACTER_TRACKERS = [
         modifierKey: 'maxModifier',
         visibilityKey: 'visibilityMode',
         gmHiddenKey: 'gmHidden',
-        keys: _buildTrackerKeys(''),
+        keys: _buildTrackerKeys('', TRACKER_SETTING_FIELDS),
         defaults: { enabled: true }
     },
     {
@@ -90,10 +106,19 @@ export const CHARACTER_TRACKERS = [
         modifierKey: 'maxModifier2',
         visibilityKey: 'visibilityMode2',
         gmHiddenKey: 'gmHidden2',
-        keys: _buildTrackerKeys('t2'),
+        keys: _buildTrackerKeys('t2', TRACKER_SETTING_FIELDS),
         defaults: { enabled: false, attributeName: 'Tracker 2' }
     }
 ];
+
+/** The tracker on adversary sheets, described like the character ones so the same window can edit it. */
+export const ADVERSARY_TRACKER = {
+    flagKey: ADV_FLAG_KEY,
+    keys: {
+        ..._buildTrackerKeys('adv', ADVERSARY_SETTING_FIELDS),
+        hideAdversaryTracker: 'hideAdversaryTracker' // Never had the prefix.
+    }
+};
 
 /** Every actor flag that holds a tracker's value. */
 export const VALUE_FLAG_KEYS = [...CHARACTER_TRACKERS.map(t => t.flagKey), ADV_FLAG_KEY];

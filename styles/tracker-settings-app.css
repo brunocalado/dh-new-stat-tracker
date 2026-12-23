@@ -1,6 +1,6 @@
 /* ============================================================
-   tracker-settings-app.css — TrackerSettingsApp and
-   AdversaryTrackerSettingsApp.
+   tracker-settings-app.css — TrackerSettingsApp, the settings
+   window of every tracker.
    Scoped under .dh-new-stat-tracker (the module ID class added
    via DEFAULT_OPTIONS.classes), then under .tracker-settings-wrapper.
    ============================================================ */
@@ -160,26 +160,6 @@
             cursor: pointer;
         }
 
-        /* ── FILE PICKER GROUP ───────────────────────────────── */
-        & .file-input-group {
-            display: flex;
-            gap: 5px;
-
-            & button {
-                flex: 0 0 40px;
-                background: var(--dh-new-stat-tracker-input-bg);
-                border: 1px solid var(--dh-new-stat-tracker-border);
-                color: var(--dh-new-stat-tracker-text-dim);
-                cursor: pointer;
-                transition: all 0.2s;
-
-                &:hover {
-                    color: var(--color-text-primary, #fff);
-                    border-color: var(--dh-new-stat-tracker-accent);
-                }
-            }
-        }
-
         /* ── TOGGLE SWITCH ───────────────────────────────────── */
         & .toggle-switch {
             display: flex !important;
@@ -245,10 +225,11 @@
             padding-left: 20px;
             border-left: 2px solid var(--color-border, #444);
             margin-top: 10px;
+        }
 
-            &.visible {
-                display: block;
-            }
+        & .custom-toggle-group:has(input[name="enableCustomBackground"]:checked) + .custom-bg-picker-container,
+        & .custom-toggle-group:has(input[name="enableCustomBorder"]:checked) + .custom-border-picker-container {
+            display: block;
         }
 
         /* ── FOOTER (Save button row) ────────────────────────── */

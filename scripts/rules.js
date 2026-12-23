@@ -15,29 +15,34 @@ import { MODULE_ID } from './constants.js';
 
 // The system keeps one flat roll bonus and one flat damage bonus; what a bonus applies to (an
 // action type, a damage type) is an effect conditional, not a sub-key of the path.
+// `label` is the option in the rules tab, `name` the name of the effect.
 export const CHARACTER_RULE_TARGETS = {
-    hope:      { key: 'system.resources.hope.max',      name: 'DHStatTracker: Hope' },
-    hpMax:     { key: 'system.resources.hitPoints.max',  name: 'DHStatTracker: HP' },
-    stressMax: { key: 'system.resources.stress.max',     name: 'DHStatTracker: Stress' },
-    scars:        { key: 'system.scars',             name: 'DHStatTracker: Scars' },
-    evasion:      { key: 'system.evasion',           name: 'DHStatTracker: Evasion' },
-    spellcasting: { key: 'system.bonuses.roll.bonus', name: 'DHStatTracker: Spellcasting',
-                    conditionals: [{ type: 'actionType', actionTypes: ['spellcast'] }] }
+    hope: { label: 'Hope Max', name: 'DHStatTracker: Hope', key: 'system.resources.hope.max' },
+    hpMax: { label: 'HP Max', name: 'DHStatTracker: HP', key: 'system.resources.hitPoints.max' },
+    stressMax: { label: 'Stress Max', name: 'DHStatTracker: Stress', key: 'system.resources.stress.max' },
+    scars: { label: 'Scars', name: 'DHStatTracker: Scars', key: 'system.scars' },
+    evasion: { label: 'Evasion', name: 'DHStatTracker: Evasion', key: 'system.evasion' },
+    spellcasting: { label: 'Spellcasting', name: 'DHStatTracker: Spellcasting', key: 'system.bonuses.roll.bonus',
+        conditionals: [{ type: 'actionType', actionTypes: ['spellcast'] }] }
 };
 
 export const ADVERSARY_RULE_TARGETS = {
-    stressMax:      { key: 'system.resources.stress.max',     name: 'DHStatTracker: Stress' },
-    hpMax:          { key: 'system.resources.hitPoints.max',  name: 'DHStatTracker: HP' },
-    attackBonus:    { key: 'system.bonuses.roll.bonus',       name: 'DHStatTracker: Attack Bonus',
-                      conditionals: [{ type: 'actionType', actionTypes: ['attack'] }] },
-    critical:       { key: 'system.criticalThreshold',        name: 'DHStatTracker: Critical', invertAction: true },
-    physicalDmg:    { key: 'system.bonuses.damage.bonus',     name: 'DHStatTracker: Physical Damage',
-                      conditionals: [{ type: 'damageType', damageType: 'physical' }] },
-    magicalDmg:     { key: 'system.bonuses.damage.bonus',     name: 'DHStatTracker: Magical Damage',
-                      conditionals: [{ type: 'damageType', damageType: 'magical' }] },
-    majorThreshold: { key: 'system.damageThresholds.major',   name: 'DHStatTracker: Major Threshold' },
-    severeThreshold:{ key: 'system.damageThresholds.severe',  name: 'DHStatTracker: Severe Threshold' }
+    stressMax: { label: 'Stress Max', name: 'DHStatTracker: Stress', key: 'system.resources.stress.max' },
+    hpMax: { label: 'HP Max', name: 'DHStatTracker: HP', key: 'system.resources.hitPoints.max' },
+    attackBonus: { label: 'Attack Bonus', name: 'DHStatTracker: Attack Bonus', key: 'system.bonuses.roll.bonus',
+        conditionals: [{ type: 'actionType', actionTypes: ['attack'] }] },
+    critical: { label: 'Critical', name: 'DHStatTracker: Critical', key: 'system.criticalThreshold', invertAction: true },
+    physicalDmg: { label: 'Physical Damage', name: 'DHStatTracker: Physical Damage', key: 'system.bonuses.damage.bonus',
+        conditionals: [{ type: 'damageType', damageType: 'physical' }] },
+    magicalDmg: { label: 'Magical Damage', name: 'DHStatTracker: Magical Damage', key: 'system.bonuses.damage.bonus',
+        conditionals: [{ type: 'damageType', damageType: 'magical' }] },
+    majorThreshold: { label: 'Major Threshold', name: 'DHStatTracker: Major Threshold', key: 'system.damageThresholds.major' },
+    severeThreshold: { label: 'Severe Threshold', name: 'DHStatTracker: Severe Threshold', key: 'system.damageThresholds.severe' }
 };
+
+/** What sets a rule off, and what it does then, with the options shown in the rules tab. */
+export const RULE_TRIGGERS = { mark: 'On Mark', unmark: 'On Unmark', maximum: 'On Maximum', minimum: 'On Minimum' };
+export const RULE_ACTIONS = { add: 'Add', remove: 'Remove' };
 
 /**
  * Reads the rules stored in a tracker's rules setting.

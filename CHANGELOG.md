@@ -4,6 +4,9 @@
 - [Fixed] Rule effects keep the right amount when a tracker's maximum is lowered or raised, when several pips change at once, and when pips are clicked quickly.
 - [Fixed] Rules on adversaries no longer mix up two tokens of the same adversary.
 - [Changed] A duplicated or imported actor keeps its tracker values instead of starting over.
+- [Changed] The settings windows use Foundry's own file and volume pickers.
+- [Fixed] Names with characters such as `<` or `&` no longer break the chat card.
+- [Fixed] The maximum dialog can be open for more than one character at a time.
 
 
 # 0.2.0

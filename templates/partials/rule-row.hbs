@@ -1,0 +1,6 @@
+<div class="rule-row" data-rule-id="{{rule.id}}">
+    <select class="rule-trigger">{{selectOptions @root.ruleChoices.triggers selected=rule.trigger}}</select>
+    <select class="rule-target">{{selectOptions @root.ruleChoices.targets selected=rule.target labelAttr="label"}}</select>
+    <select class="rule-action">{{selectOptions @root.ruleChoices.actions selected=rule.action}}</select>
+    <button type="button" class="rule-delete" data-action="deleteRule" title="Delete Rule"><i class="fas fa-trash"></i></button>
+</div>

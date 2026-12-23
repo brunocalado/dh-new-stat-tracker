@@ -5,9 +5,9 @@
    ============================================================ */
 
 /* Remove window-content padding so the wrapper fills the full area.
-   Targets by ID + module class to avoid affecting other apps. */
-#tracker-status-app.dh-new-stat-tracker .window-content,
-#tracker-config-app.dh-new-stat-tracker .window-content {
+   Targets each window by its own id or class to avoid affecting other apps. */
+#dh-new-stat-tracker-manager .window-content,
+.dh-new-stat-tracker.tracker-max-app .window-content {
     padding: 0 !important;
 }
 

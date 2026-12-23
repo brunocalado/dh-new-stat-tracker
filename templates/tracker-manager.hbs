@@ -15,18 +15,18 @@
                 <span class="tracker-entry-name">{{this.name}}</span>
                 {{/if}}
                 <div class="tracker-controls flexrow">
-                    <button type="button" class="tracker-visibility tracker-btn tracker-visibility--{{this.visibilityMode}}" data-actor-id="{{../actorId}}" data-tracker-index="{{this.index}}" title="{{#if (eq this.visibilityMode 'visible')}}Always Visible to Players{{else if (eq this.visibilityMode 'hidden')}}Always Hidden from Players{{else}}Inherit Global Setting{{/if}}">
+                    <button type="button" class="tracker-visibility tracker-btn tracker-visibility--{{this.visibilityMode}}" data-action="toggleVisibility" data-actor-id="{{../actorId}}" data-tracker-index="{{this.index}}" title="{{#if (eq this.visibilityMode 'visible')}}Always Visible to Players{{else if (eq this.visibilityMode 'hidden')}}Always Hidden from Players{{else}}Inherit Global Setting{{/if}}">
                         <i class="fas {{#if (eq this.visibilityMode 'visible')}}fa-eye{{else if (eq this.visibilityMode 'hidden')}}fa-eye-slash{{else}}fa-link{{/if}}"></i>
                         <span>{{#if (eq this.visibilityMode 'visible')}}Visible{{else if (eq this.visibilityMode 'hidden')}}Hidden{{else}}Inherit{{/if}}</span>
                     </button>
-                    <button type="button" class="tracker-gm-toggle tracker-btn {{#if this.gmHidden}}tracker-gm-toggle--hidden{{else}}tracker-gm-toggle--visible{{/if}}" data-actor-id="{{../actorId}}" data-tracker-index="{{this.index}}" title="{{#if this.gmHidden}}Hidden from GM view (click to show){{else}}Visible to GM (click to hide){{/if}}">
+                    <button type="button" class="tracker-gm-toggle tracker-btn {{#if this.gmHidden}}tracker-gm-toggle--hidden{{else}}tracker-gm-toggle--visible{{/if}}" data-action="toggleGmVisibility" data-actor-id="{{../actorId}}" data-tracker-index="{{this.index}}" title="{{#if this.gmHidden}}Hidden from GM view (click to show){{else}}Visible to GM (click to hide){{/if}}">
                         <i class="fas {{#if this.gmHidden}}fa-user-slash{{else}}fa-user{{/if}}"></i>
                         <span>{{#if this.gmHidden}}GM Off{{else}}GM On{{/if}}</span>
                     </button>
-                    <button type="button" class="tracker-config tracker-btn" data-actor-id="{{../actorId}}" data-tracker-index="{{this.index}}" title="Configure Max Value"><i class="fas fa-cog"></i></button>
-                    <button type="button" class="tracker-adjust tracker-btn" data-actor-id="{{../actorId}}" data-tracker-index="{{this.index}}" data-action="decrease"><i class="fas fa-minus"></i></button>
+                    <button type="button" class="tracker-btn" data-action="configure" data-actor-id="{{../actorId}}" data-tracker-index="{{this.index}}" title="Configure Max Value"><i class="fas fa-cog"></i></button>
+                    <button type="button" class="tracker-btn" data-action="adjust" data-delta="-1" data-actor-id="{{../actorId}}" data-tracker-index="{{this.index}}"><i class="fas fa-minus"></i></button>
                     <span class="tracker-value">{{this.value}} / {{this.max}}</span>
-                    <button type="button" class="tracker-adjust tracker-btn" data-actor-id="{{../actorId}}" data-tracker-index="{{this.index}}" data-action="increase"><i class="fas fa-plus"></i></button>
+                    <button type="button" class="tracker-btn" data-action="adjust" data-delta="1" data-actor-id="{{../actorId}}" data-tracker-index="{{this.index}}"><i class="fas fa-plus"></i></button>
                 </div>
             </div>
             {{/each}}

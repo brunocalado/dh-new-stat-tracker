@@ -6,10 +6,11 @@
  * 3. Integrations with System UI (Menu Buttons).
  */
 
-import { MODULE_ID, FLAG_KEY, ADV_FLAG_KEY, MAX_POSSIBLE_VALUE, ADV_MAX_POSSIBLE_VALUE, AVAILABLE_ICONS, CHARACTER_TRACKERS, TRACKER_SETTING_FIELDS } from './constants.js';
-
-// Re-export constants so existing importers that pull from config.js keep working.
-export { MODULE_ID, FLAG_KEY, ADV_FLAG_KEY, MAX_POSSIBLE_VALUE, ADV_MAX_POSSIBLE_VALUE, AVAILABLE_ICONS };
+import {
+    MODULE_ID, MAX_POSSIBLE_VALUE, ADV_MAX_POSSIBLE_VALUE, AVAILABLE_ICONS,
+    CHARACTER_TRACKERS, ADVERSARY_TRACKER, TRACKER_SETTING_FIELDS, ADVERSARY_SETTING_FIELDS
+} from './constants.js';
+import { CHARACTER_RULE_TARGETS, ADVERSARY_RULE_TARGETS, RULE_TRIGGERS, RULE_ACTIONS, readRules } from './rules.js';
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
@@ -27,437 +28,165 @@ function _getIconChoices() {
     }, []);
 }
 
+const _TEMPLATES = `modules/${MODULE_ID}/templates`;
+
+const _PARTIALS = ['tab-nav', 'visual-identity', 'rules', 'rule-row'].map(name => `${_TEMPLATES}/partials/${name}.hbs`);
+
+const _TABS = {
+    identity: { id: 'identity', icon: 'fas fa-fingerprint', label: 'Identity' },
+    mechanics: { id: 'mechanics', icon: 'fas fa-calculator', label: 'Mechanics' },
+    audio: { id: 'audio', icon: 'fas fa-volume-up', label: 'Audio' },
+    chat: { id: 'chat', icon: 'fas fa-comments', label: 'Chat' },
+    rules: { id: 'rules', icon: 'fas fa-cogs', label: 'Rules' }
+};
+
 /**
- * Intermediate base Application for a character tracker's complete settings.
- * The module supports up to two character trackers, each backed by its own set of
- * world settings. This class is parameterized by the tracker definition exposed on
- * the concrete subclass via `static TRACKER`; the leaf subclasses (see below) only
- * supply their `id`, window title, and tracker definition.
+ * The settings window of one tracker. Each subclass says which tracker it edits, what its rules can
+ * change, and which tabs and template it has. Every input carries the name of the field it edits.
  */
-class CharacterTrackerSettingsApp extends HandlebarsApplicationMixin(ApplicationV2) {
-    // Tracker definition ({@link CHARACTER_TRACKERS} entry); overridden by each subclass.
+class TrackerSettingsApp extends HandlebarsApplicationMixin(ApplicationV2) {
+    /** A {@link CHARACTER_TRACKERS} entry or {@link ADVERSARY_TRACKER}. */
     static TRACKER = null;
 
-    // Keep ApplicationV2 as the merge-chain floor so its built-in DEFAULT_OPTIONS
-    // (window.frame, window.positioned, …) are preserved for the subclasses.
-    static BASE_APPLICATION = foundry.applications.api.ApplicationV2;
+    /** The targets offered in the rules tab. */
+    static RULE_TARGETS = null;
+
+    /** The highest value accepted for the tracker's maximum. */
+    static MAX_PIPS = MAX_POSSIBLE_VALUE;
 
     static DEFAULT_OPTIONS = {
         classes: [MODULE_ID],
-        tag: "form",
+        tag: 'form',
         window: { resizable: true },
-        position: { width: 570, height: 640 }
-    };
-
-    static PARTS = {
-        content: { template: `modules/${MODULE_ID}/templates/settings-menu.hbs` }
+        position: { width: 570, height: 640 },
+        form: { handler: TrackerSettingsApp.#onSubmit, closeOnSubmit: true },
+        actions: { addRule: TrackerSettingsApp.#onAddRule, deleteRule: TrackerSettingsApp.#onDeleteRule }
     };
 
     /**
-     * The tracker definition this instance edits.
-     * @returns {object} A {@link CHARACTER_TRACKERS} entry.
-     */
-    get tracker() {
-        return this.constructor.TRACKER;
-    }
-
-    /**
-     * Builds the Handlebars context from the current settings of this tracker.
-     * Called from ApplicationV2 render lifecycle.
-     * @param {object} _options
+     * @param {object} options
      * @returns {Promise<object>}
      */
-    async _prepareContext(_options) {
-        const keys = this.tracker.keys;
-        const get = (field) => game.settings.get(MODULE_ID, keys[field]);
+    async _prepareContext(options) {
+        const { TRACKER, RULE_TARGETS, MAX_PIPS } = this.constructor;
+        const settings = Object.fromEntries(Object.entries(TRACKER.keys)
+            .map(([field, key]) => [field, game.settings.get(MODULE_ID, key)]));
 
         return {
-            // Activation
-            enabled: get('enabled'),
-
-            // Core Settings
-            attributeName: get('attributeName'),
-            attributeMax: get('attributeMax'),
-            attributeInverted: get('attributeInverted'),
-            attributeColor: get('attributeColor'),
-            iconColor: get('iconColor'),
-            attributeIcon: get('attributeIcon'),
-
-            // Background Settings
-            enableCustomBackground: get('enableCustomBackground'),
-            customBackgroundColor: get('customBackgroundColor'),
-
-            // Border Settings
-            enableCustomBorder: get('enableCustomBorder'),
-            customBorderColor: get('customBorderColor'),
-
-            attributeSound: get('attributeSound'),
-            attributeVolume: get('attributeVolume'),
-            pipClickSound: get('pipClickSound'),
-            pipClickVolume: get('pipClickVolume'),
-
-            // Chat Settings
-            verbose: get('attributeVerbose'),
-            chatImage: get('chatImage'),
-            textMax: get('textMax'),
-            textDepleted: get('textDepleted'),
-
-            // Rules
-            trackerRules: JSON.parse(get('trackerRules') || '[]'),
-
-            // Visibility
-            hideFromPlayers: get('hideFromPlayers'),
-
-            // Helpers
+            ...await super._prepareContext(options), // The tabs.
+            ...settings,
+            rules: readRules(TRACKER.keys.trackerRules),
+            ruleChoices: { triggers: RULE_TRIGGERS, targets: RULE_TARGETS, actions: RULE_ACTIONS },
             iconChoices: _getIconChoices(),
-            maxPossible: MAX_POSSIBLE_VALUE
+            maxPossible: MAX_PIPS
         };
     }
 
+    /** @override */
+    async _onFirstRender(context, options) {
+        await super._onFirstRender(context, options);
+        // The browser can't point at an invalid field in a hidden tab: it refuses to save and says
+        // nothing. Showing the tab first lets it show its message.
+        this.element.addEventListener('invalid', event => {
+            this.changeTab(event.target.closest('.tab').dataset.tab, 'primary');
+        }, { capture: true });
+    }
+
     /**
-     * Attaches non-action DOM listeners after each render.
-     * Called from ApplicationV2 render lifecycle.
-     * @param {object} context
-     * @param {object} options
+     * Saves every field of the window.
+     * @this {TrackerSettingsApp}
+     * @param {SubmitEvent} _event
+     * @param {HTMLFormElement} form
+     * @param {FormDataExtended} formData
      */
-    _onRender(context, options) {
-        // --- TAB SWITCHING LOGIC ---
-        const navItems = this.element.querySelectorAll('.tracker-nav .item');
-        const tabItems = this.element.querySelectorAll('.tab-content .tab');
+    static async #onSubmit(_event, form, formData) {
+        const rules = Array.from(form.querySelectorAll('.rule-row'), row => ({
+            id: row.dataset.ruleId,
+            trigger: row.querySelector('.rule-trigger').value,
+            target: row.querySelector('.rule-target').value,
+            action: row.querySelector('.rule-action').value
+        }));
+        const values = { ...formData.object, trackerRules: JSON.stringify(rules) };
 
-        navItems.forEach(nav => {
-            nav.addEventListener('click', (e) => {
-                e.preventDefault();
-                const targetTab = nav.dataset.tab;
-                navItems.forEach(n => n.classList.toggle('active', n.dataset.tab === targetTab));
-                tabItems.forEach(t => t.classList.toggle('active', t.dataset.tab === targetTab));
-            });
-        });
+        // Written in parallel so the changed settings' onChange calls (which refresh the open
+        // sheets) arrive together and their debounce collapses them into one refresh, instead
+        // of one per server round trip.
+        await Promise.all(Object.entries(this.constructor.TRACKER.keys)
+            .map(([field, key]) => game.settings.set(MODULE_ID, key, values[field])));
+    }
 
-        // --- CUSTOM BACKGROUND TOGGLE ---
-        const bgToggle = this.element.querySelector('input[name="enableCustomBackground"]');
-        const bgPickerContainer = this.element.querySelector('.custom-bg-picker-container');
-        if (bgToggle && bgPickerContainer) {
-            const updateBgVisibility = () => bgPickerContainer.classList.toggle('visible', bgToggle.checked);
-            updateBgVisibility();
-            bgToggle.addEventListener('change', updateBgVisibility);
-        }
+    /**
+     * Adds a rule row, cloned from the blank one in the template.
+     * @param {PointerEvent} _event
+     * @param {HTMLElement} target
+     */
+    static #onAddRule(_event, target) {
+        const card = target.closest('.config-card');
+        const row = card.querySelector('template').content.firstElementChild.cloneNode(true);
+        row.dataset.ruleId = foundry.utils.randomID();
+        card.querySelector('.rules-list').append(row);
+    }
 
-        // --- CUSTOM BORDER TOGGLE ---
-        const borderToggle = this.element.querySelector('input[name="enableCustomBorder"]');
-        const borderPickerContainer = this.element.querySelector('.custom-border-picker-container');
-        if (borderToggle && borderPickerContainer) {
-            const updateBorderVisibility = () => borderPickerContainer.classList.toggle('visible', borderToggle.checked);
-            updateBorderVisibility();
-            borderToggle.addEventListener('change', updateBorderVisibility);
-        }
-
-        // --- FILE PICKERS ---
-        // Resolve the active FilePicker implementation so host environments (e.g. Forge)
-        // can substitute their own class without breaking this module.
-        const FP = foundry.applications.apps.FilePicker.implementation ?? foundry.applications.apps.FilePicker;
-        this.element.querySelectorAll('button.file-picker').forEach(btn => {
-            btn.addEventListener('click', event => {
-                event.preventDefault();
-                const target = event.currentTarget.dataset.target;
-                const type = event.currentTarget.dataset.type || "image";
-                const input = this.element.querySelector(`input[name="${target}"]`);
-                new FP({
-                    type,
-                    current: input.value,
-                    callback: path => { input.value = path; }
-                }).render(true);
-            });
-        });
-
-        // --- RANGE DISPLAY (volume sliders) ---
-        const alertVolRange = this.element.querySelector('input[name="attributeVolume"]');
-        const alertVolDisplay = this.element.querySelector('.volume-display');
-        if (alertVolRange && alertVolDisplay) {
-            alertVolRange.addEventListener('input', e => { alertVolDisplay.textContent = e.target.value; });
-        }
-
-        const pipVolRange = this.element.querySelector('input[name="pipClickVolume"]');
-        const pipVolDisplay = this.element.querySelector('.pip-volume-display');
-        if (pipVolRange && pipVolDisplay) {
-            pipVolRange.addEventListener('input', e => { pipVolDisplay.textContent = e.target.value; });
-        }
-
-        // --- RULES TAB ---
-        const rulesList = this.element.querySelector('.rules-list');
-        const addRuleBtn = this.element.querySelector('.rule-add-btn');
-
-        if (addRuleBtn && rulesList) {
-            addRuleBtn.addEventListener('click', () => {
-                const ruleId = foundry.utils.randomID();
-                const row = document.createElement('div');
-                row.classList.add('rule-row');
-                row.dataset.ruleId = ruleId;
-                row.innerHTML = `
-                    <select class="rule-trigger" name="ruleTrigger">
-                        <option value="mark">On Mark</option>
-                        <option value="unmark">On Unmark</option>
-                        <option value="maximum">On Maximum</option>
-                        <option value="minimum">On Minimum</option>
-                    </select>
-                    <select class="rule-target" name="ruleTarget">
-                        <option value="hope">Hope Max</option>
-                        <option value="hpMax">HP Max</option>
-                        <option value="stressMax">Stress Max</option>
-                        <option value="scars">Scars</option>
-                        <option value="evasion">Evasion</option>
-                        <option value="spellcasting">Spellcasting</option>
-                    </select>
-                    <select class="rule-action" name="ruleAction">
-                        <option value="add">Add</option>
-                        <option value="remove">Remove</option>
-                    </select>
-                    <button type="button" class="rule-delete" title="Delete Rule"><i class="fas fa-trash"></i></button>
-                `;
-                rulesList.appendChild(row);
-                row.querySelector('.rule-delete').addEventListener('click', () => row.remove());
-            });
-
-            rulesList.querySelectorAll('.rule-delete').forEach(btn => {
-                btn.addEventListener('click', () => btn.closest('.rule-row').remove());
-            });
-        }
-
-        // --- FORM SUBMISSION ---
-        this.element.addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const formData = new FormData(e.target);
-            const keys = this.tracker.keys;
-
-            // Collect rules from dynamically generated rows
-            const ruleRows = this.element.querySelectorAll('.rule-row');
-            const rules = Array.from(ruleRows).map(row => ({
-                id: row.dataset.ruleId,
-                trigger: row.querySelector('.rule-trigger').value,
-                target: row.querySelector('.rule-target').value,
-                action: row.querySelector('.rule-action').value
-            }));
-
-            const values = {
-                enabled: formData.get('enabled') === 'on',
-
-                attributeName: formData.get('attributeName'),
-                attributeMax: parseInt(formData.get('attributeMax')),
-                attributeInverted: formData.get('attributeInverted') === 'on',
-                attributeColor: formData.get('attributeColor'),
-                iconColor: formData.get('iconColor'),
-                attributeIcon: formData.get('attributeIcon'),
-
-                enableCustomBackground: formData.get('enableCustomBackground') === 'on',
-                customBackgroundColor: formData.get('customBackgroundColor'),
-                enableCustomBorder: formData.get('enableCustomBorder') === 'on',
-                customBorderColor: formData.get('customBorderColor'),
-
-                attributeSound: formData.get('attributeSound'),
-                attributeVolume: parseFloat(formData.get('attributeVolume')),
-                pipClickSound: formData.get('pipClickSound'),
-                pipClickVolume: parseFloat(formData.get('pipClickVolume')),
-
-                attributeVerbose: formData.get('verbose') === 'on',
-                chatImage: formData.get('chatImage'),
-                textMax: formData.get('textMax'),
-                textDepleted: formData.get('textDepleted'),
-
-                trackerRules: JSON.stringify(rules),
-                hideFromPlayers: formData.get('hideFromPlayers') === 'on'
-            };
-
-            // Written in parallel so the changed settings' onChange calls (which refresh the open
-            // sheets) arrive together and their debounce collapses them into one refresh, instead
-            // of one per server round trip.
-            await Promise.all(Object.entries(values).map(([field, value]) => game.settings.set(MODULE_ID, keys[field], value)));
-
-            this.close();
-        });
+    /**
+     * @param {PointerEvent} _event
+     * @param {HTMLElement} target
+     */
+    static #onDeleteRule(_event, target) {
+        target.closest('.rule-row').remove();
     }
 }
 
-/**
- * Leaf settings Application for character tracker 1 (legacy keys, enabled by default).
- */
+/** What both character tracker windows share. */
+class CharacterTrackerSettingsApp extends TrackerSettingsApp {
+    static RULE_TARGETS = CHARACTER_RULE_TARGETS;
+
+    static TABS = {
+        primary: { initial: 'identity', tabs: [_TABS.identity, _TABS.mechanics, _TABS.audio, _TABS.chat, _TABS.rules] }
+    };
+
+    static PARTS = {
+        content: { template: `${_TEMPLATES}/settings-menu.hbs`, templates: _PARTIALS }
+    };
+}
+
 class Tracker1SettingsApp extends CharacterTrackerSettingsApp {
     static TRACKER = CHARACTER_TRACKERS[0];
 
     static DEFAULT_OPTIONS = {
-        id: "tracker-settings-app",
-        window: { title: "Tracker 1 Configuration" }
+        id: `${MODULE_ID}-tracker-1-settings`,
+        window: { title: 'Tracker 1 Configuration' }
     };
 }
 
-/**
- * Leaf settings Application for character tracker 2 (t2-prefixed keys, disabled by default).
- */
 class Tracker2SettingsApp extends CharacterTrackerSettingsApp {
     static TRACKER = CHARACTER_TRACKERS[1];
 
     static DEFAULT_OPTIONS = {
-        id: "tracker-2-settings-app",
-        window: { title: "Tracker 2 Configuration" }
+        id: `${MODULE_ID}-tracker-2-settings`,
+        window: { title: 'Tracker 2 Configuration' }
     };
 }
 
-/**
- * Menu Application for adversary tracker settings (Identity + Mechanics + Rules).
- */
-class AdversaryTrackerSettingsApp extends HandlebarsApplicationMixin(ApplicationV2) {
-    static BASE_APPLICATION = foundry.applications.api.ApplicationV2;
+class AdversaryTrackerSettingsApp extends TrackerSettingsApp {
+    static TRACKER = ADVERSARY_TRACKER;
+
+    static RULE_TARGETS = ADVERSARY_RULE_TARGETS;
+
+    static MAX_PIPS = ADV_MAX_POSSIBLE_VALUE;
 
     static DEFAULT_OPTIONS = {
-        id: "adversary-tracker-settings-app",
-        classes: [MODULE_ID],
-        tag: "form",
-        window: { title: "Adversary Tracker Configuration", resizable: true },
-        position: { width: 570, height: 500 }
+        id: `${MODULE_ID}-adversary-settings`,
+        window: { title: 'Adversary Tracker Configuration' },
+        position: { height: 500 }
+    };
+
+    static TABS = {
+        primary: { initial: 'identity', tabs: [_TABS.identity, _TABS.mechanics, _TABS.rules] }
     };
 
     static PARTS = {
-        content: { template: `modules/${MODULE_ID}/templates/adversary-settings-menu.hbs` }
+        content: { template: `${_TEMPLATES}/adversary-settings-menu.hbs`, templates: _PARTIALS }
     };
-
-    /**
-     * Builds the Handlebars context from current adversary settings.
-     * Called from ApplicationV2 render lifecycle.
-     * @param {object} _options
-     * @returns {Promise<object>}
-     */
-    async _prepareContext(_options) {
-        return {
-            attributeName: game.settings.get(MODULE_ID, 'advAttributeName'),
-            attributeMax: game.settings.get(MODULE_ID, 'advAttributeMax'),
-            attributeInverted: game.settings.get(MODULE_ID, 'advAttributeInverted'),
-            attributeColor: game.settings.get(MODULE_ID, 'advAttributeColor'),
-            iconColor: game.settings.get(MODULE_ID, 'advIconColor'),
-            attributeIcon: game.settings.get(MODULE_ID, 'advAttributeIcon'),
-            enableCustomBackground: game.settings.get(MODULE_ID, 'advEnableCustomBackground'),
-            customBackgroundColor: game.settings.get(MODULE_ID, 'advCustomBackgroundColor'),
-            enableCustomBorder: game.settings.get(MODULE_ID, 'advEnableCustomBorder'),
-            customBorderColor: game.settings.get(MODULE_ID, 'advCustomBorderColor'),
-            advTrackerRules: JSON.parse(game.settings.get(MODULE_ID, 'advTrackerRules') || '[]'),
-            hideAdversaryTracker: game.settings.get(MODULE_ID, 'hideAdversaryTracker'),
-            iconChoices: _getIconChoices(),
-            maxPossible: ADV_MAX_POSSIBLE_VALUE
-        };
-    }
-
-    /**
-     * Attaches non-action DOM listeners after each render.
-     * Called from ApplicationV2 render lifecycle.
-     * @param {object} context
-     * @param {object} options
-     */
-    _onRender(context, options) {
-        // --- TAB SWITCHING LOGIC ---
-        const navItems = this.element.querySelectorAll('.tracker-nav .item');
-        const tabItems = this.element.querySelectorAll('.tab-content .tab');
-
-        navItems.forEach(nav => {
-            nav.addEventListener('click', (e) => {
-                e.preventDefault();
-                const targetTab = nav.dataset.tab;
-                navItems.forEach(n => n.classList.toggle('active', n.dataset.tab === targetTab));
-                tabItems.forEach(t => t.classList.toggle('active', t.dataset.tab === targetTab));
-            });
-        });
-
-        // --- CUSTOM BACKGROUND TOGGLE ---
-        const bgToggle = this.element.querySelector('input[name="enableCustomBackground"]');
-        const bgPickerContainer = this.element.querySelector('.custom-bg-picker-container');
-        if (bgToggle && bgPickerContainer) {
-            const updateBgVisibility = () => bgPickerContainer.classList.toggle('visible', bgToggle.checked);
-            updateBgVisibility();
-            bgToggle.addEventListener('change', updateBgVisibility);
-        }
-
-        // --- CUSTOM BORDER TOGGLE ---
-        const borderToggle = this.element.querySelector('input[name="enableCustomBorder"]');
-        const borderPickerContainer = this.element.querySelector('.custom-border-picker-container');
-        if (borderToggle && borderPickerContainer) {
-            const updateBorderVisibility = () => borderPickerContainer.classList.toggle('visible', borderToggle.checked);
-            updateBorderVisibility();
-            borderToggle.addEventListener('change', updateBorderVisibility);
-        }
-
-        // --- RULES TAB ---
-        const rulesList = this.element.querySelector('.rules-list');
-        const addRuleBtn = this.element.querySelector('.rule-add-btn');
-
-        if (addRuleBtn && rulesList) {
-            addRuleBtn.addEventListener('click', () => {
-                const ruleId = foundry.utils.randomID();
-                const row = document.createElement('div');
-                row.classList.add('rule-row');
-                row.dataset.ruleId = ruleId;
-                row.innerHTML = `
-                    <select class="rule-trigger" name="ruleTrigger">
-                        <option value="mark">On Mark</option>
-                        <option value="unmark">On Unmark</option>
-                        <option value="maximum">On Maximum</option>
-                        <option value="minimum">On Minimum</option>
-                    </select>
-                    <select class="rule-target" name="ruleTarget">
-                        <option value="stressMax">Stress Max</option>
-                        <option value="hpMax">HP Max</option>
-                        <option value="attackBonus">Attack Bonus</option>
-                        <option value="critical">Critical</option>
-                        <option value="physicalDmg">Physical Damage</option>
-                        <option value="magicalDmg">Magical Damage</option>
-                        <option value="majorThreshold">Major Threshold</option>
-                        <option value="severeThreshold">Severe Threshold</option>
-                    </select>
-                    <select class="rule-action" name="ruleAction">
-                        <option value="add">Add</option>
-                        <option value="remove">Remove</option>
-                    </select>
-                    <button type="button" class="rule-delete" title="Delete Rule"><i class="fas fa-trash"></i></button>
-                `;
-                rulesList.appendChild(row);
-                row.querySelector('.rule-delete').addEventListener('click', () => row.remove());
-            });
-
-            rulesList.querySelectorAll('.rule-delete').forEach(btn => {
-                btn.addEventListener('click', () => btn.closest('.rule-row').remove());
-            });
-        }
-
-        // --- FORM SUBMISSION ---
-        this.element.addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const formData = new FormData(e.target);
-
-            const ruleRows = this.element.querySelectorAll('.rule-row');
-            const rules = Array.from(ruleRows).map(row => ({
-                id: row.dataset.ruleId,
-                trigger: row.querySelector('.rule-trigger').value,
-                target: row.querySelector('.rule-target').value,
-                action: row.querySelector('.rule-action').value
-            }));
-
-            const values = {
-                advAttributeName: formData.get('attributeName'),
-                advAttributeMax: Math.min(ADV_MAX_POSSIBLE_VALUE, parseInt(formData.get('attributeMax'))),
-                advAttributeInverted: formData.get('attributeInverted') === 'on',
-                advAttributeColor: formData.get('attributeColor'),
-                advIconColor: formData.get('iconColor'),
-                advAttributeIcon: formData.get('attributeIcon'),
-                advEnableCustomBackground: formData.get('enableCustomBackground') === 'on',
-                advCustomBackgroundColor: formData.get('customBackgroundColor'),
-                advEnableCustomBorder: formData.get('enableCustomBorder') === 'on',
-                advCustomBorderColor: formData.get('customBorderColor'),
-                hideAdversaryTracker: formData.get('hideAdversaryTracker') === 'on',
-                advTrackerRules: JSON.stringify(rules)
-            };
-
-            // In parallel, so the onChange refreshes arrive together (see the character tracker form).
-            await Promise.all(Object.entries(values).map(([key, value]) => game.settings.set(MODULE_ID, key, value)));
-
-            this.close();
-        });
-    }
 }
 
 /**
@@ -524,29 +253,15 @@ export function registerModuleSettings(refreshCallback, applyMaxCallback) {
     }
 
     // --- ADVERSARY SETTINGS (hidden from the standard settings menu) ---
-    const advHiddenSettings = [
-        ['advAttributeName', String, 'Tracker'],
-        ['advAttributeMax', Number, 6],
-        ['advAttributeInverted', Boolean, false],
-        ['advAttributeIcon', String, 'fa-solid fa-skull'],
-        ['advAttributeColor', String, '#e54e4e'],
-        ['advIconColor', String, '#e54e4e'],
-        ['advEnableCustomBackground', Boolean, false],
-        ['advCustomBackgroundColor', String, '#18162e'],
-        ['advEnableCustomBorder', Boolean, false],
-        ['advCustomBorderColor', String, '#f3c267'],
-        ['advTrackerRules', String, '[]']
-    ];
-
-    advHiddenSettings.forEach(([key, type, defaultValue]) => {
-        game.settings.register(MODULE_ID, key, {
+    for (const [field, type, defaultValue] of ADVERSARY_SETTING_FIELDS) {
+        game.settings.register(MODULE_ID, ADVERSARY_TRACKER.keys[field], {
             scope: 'world',
             config: false,
             type,
             default: defaultValue,
             onChange: refreshCallback
         });
-    });
+    }
 
     // --- VISIBLE SETTINGS (shown in the standard settings menu) ---
     game.settings.register(MODULE_ID, 'gmOnly', {

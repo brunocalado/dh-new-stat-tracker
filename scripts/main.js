@@ -626,23 +626,25 @@ function _attachListeners(section, actor, maxValue, tracker) {
 /* Update Handling (Chat & Audio)               */
 /* -------------------------------------------- */
 
-function _createCardContent(title, actorName, displayValue, statusText, colorShadow, bgImage) {
-    const bgVar = bgImage ? `--chat-bg-image: url('${bgImage}');` : '';
-
-    return `
-    <div class="dh-new-stat-tracker-chat-card" style="--chat-shadow-color: ${colorShadow}; ${bgVar}">
-        <header class="card-header flexrow">
-            <h3 class="noborder">${title}</h3>
-        </header>
-        <div class="card-content">
-            <div class="card-overlay"></div>
-            <div class="card-body">
-                <div class="actor-name">${actorName}</div>
-                <div class="display-value">${displayValue}</div>
-                <div class="status-text">${statusText}</div>
-            </div>
-        </div>
-    </div>`;
+/**
+ * Whispers a tracker's card to the GMs.
+ * @param {Actor} actor
+ * @param {object} settings - The tracker's {@link _getSettings}.
+ * @param {object} card
+ * @param {number} card.value
+ * @param {string} card.statusText
+ * @param {string} card.shadowColor
+ */
+async function _postCard(actor, settings, { value, statusText, shadowColor }) {
+    const content = await foundry.applications.handlebars.renderTemplate(`modules/${MODULE_ID}/templates/chat-card.hbs`, {
+        title: settings.name.toUpperCase(),
+        actorName: actor.name,
+        value,
+        statusText,
+        shadowColor,
+        image: settings.chatImage
+    });
+    await ChatMessage.create({ content, whisper: ChatMessage.getWhisperRecipients('GM') });
 }
 
 Hooks.on('preUpdateActor', (actor, changes) => {
@@ -695,8 +697,6 @@ Hooks.on('updateActor', (actor, changes, _options, userId) => {
             evaluateRules(actor, state, readRules(tracker.keys.trackerRules), CHARACTER_RULE_TARGETS);
         }
 
-        const valueDisplay = String(newValue);
-
         // Determine Alert Logic
         let isAlertState;
         let statusText;
@@ -714,20 +714,14 @@ Hooks.on('updateActor', (actor, changes, _options, userId) => {
                 foundry.audio.AudioHelper.play({src: settings.sound, volume: settings.volume, autoplay: true, loop: false}, false);
             }
 
-            ChatMessage.create({
-                content: _createCardContent(settings.name.toUpperCase(), actor.name, valueDisplay, statusText, "#ff0000", settings.chatImage),
-                whisper: ChatMessage.getWhisperRecipients('GM')
-            });
+            _postCard(actor, settings, { value: newValue, statusText, shadowColor: '#ff0000' });
 
             continue; // Don't send verbose message if we sent an alert for this tracker
         }
 
         // 2. Verbose Mode
         if (settings.verbose) {
-            ChatMessage.create({
-                content: _createCardContent(settings.name.toUpperCase(), actor.name, valueDisplay, "UPDATED", "#00b0ff", settings.chatImage),
-                whisper: ChatMessage.getWhisperRecipients('GM')
-            });
+            _postCard(actor, settings, { value: newValue, statusText: 'UPDATED', shadowColor: '#00b0ff' });
         }
     }
 });
@@ -738,10 +732,8 @@ Hooks.on('updateActor', (actor, changes, _options, userId) => {
  * on the right tracker's value, per-actor modifier, and per-tracker visibility flags.
  */
 class TrackerStatusApp extends HandlebarsApplicationMixin(ApplicationV2) {
-    static BASE_APPLICATION = foundry.applications.api.ApplicationV2;
-
     static DEFAULT_OPTIONS = {
-        id: "tracker-status-app",
+        id: `${MODULE_ID}-manager`,
         classes: [MODULE_ID],
         tag: "form",
         window: {
@@ -751,6 +743,12 @@ class TrackerStatusApp extends HandlebarsApplicationMixin(ApplicationV2) {
         position: {
             width: 540,
             height: "auto"
+        },
+        actions: {
+            adjust: TrackerStatusApp.#onAdjust,
+            configure: TrackerStatusApp.#onConfigure,
+            toggleVisibility: TrackerStatusApp.#onToggleVisibility,
+            toggleGmVisibility: TrackerStatusApp.#onToggleGmVisibility
         }
     };
 
@@ -792,70 +790,57 @@ class TrackerStatusApp extends HandlebarsApplicationMixin(ApplicationV2) {
         };
     }
 
-    _onRender(_context, _options) {
-        this.element.querySelectorAll('.tracker-adjust').forEach(n => {
-            n.addEventListener('click', this._onAdjust.bind(this));
-        });
-        this.element.querySelectorAll('.tracker-config').forEach(n => {
-            n.addEventListener('click', this._onConfig.bind(this));
-        });
-        this.element.querySelectorAll('.tracker-visibility').forEach(n => {
-            n.addEventListener('click', this._onToggleVisibility.bind(this));
-        });
-        this.element.querySelectorAll('.tracker-gm-toggle').forEach(n => {
-            n.addEventListener('click', this._onToggleGmVisibility.bind(this));
-        });
+    /**
+     * Resolves the actor + tracker definition referenced by a control's dataset.
+     * @param {HTMLElement} target - The clicked control carrying data-actor-id / data-tracker-index.
+     * @returns {{ actor: Actor, tracker: object }}
+     */
+    static #resolve(target) {
+        return {
+            actor: game.actors.get(target.dataset.actorId),
+            tracker: _getTrackerByIndex(target.dataset.trackerIndex)
+        };
     }
 
     /**
-     * Resolves the actor + tracker definition referenced by a control's dataset.
-     * @param {HTMLElement} btn - The clicked control carrying data-actor-id / data-tracker-index.
-     * @returns {{ actor: Actor, tracker: object }|null}
+     * Adds the control's data-delta to a tracker's value.
+     * @this {TrackerStatusApp}
+     * @param {PointerEvent} _event
+     * @param {HTMLElement} target
      */
-    _resolve(btn) {
-        const actor = game.actors.get(btn.dataset.actorId);
-        const tracker = _getTrackerByIndex(btn.dataset.trackerIndex);
-        if (!actor || !tracker) return null;
-        return { actor, tracker };
-    }
+    static async #onAdjust(_event, target) {
+        const { actor, tracker } = TrackerStatusApp.#resolve(target);
+        if (!actor) return;
 
-    async _onAdjust(event) {
-        event.preventDefault();
-        const resolved = this._resolve(event.currentTarget);
-        if (!resolved) return;
-        const { actor, tracker } = resolved;
-        const action = event.currentTarget.dataset.action;
-
-        const settings = _getSettings(tracker);
         const current = actor.getFlag(MODULE_ID, tracker.flagKey) ?? 0;
-        const effectiveMax = _getActorMax(actor, settings.max, tracker.modifierKey);
-        let newValue = current;
-
-        if (action === 'increase') newValue++;
-        else if (action === 'decrease') newValue--;
-
-        // Clamp value
-        newValue = Math.max(0, Math.min(effectiveMax, newValue));
+        const effectiveMax = _getActorMax(actor, _getSettings(tracker).max, tracker.modifierKey);
+        const newValue = Math.max(0, Math.min(effectiveMax, current + Number(target.dataset.delta)));
 
         await actor.setFlag(MODULE_ID, tracker.flagKey, newValue);
         this.render();
     }
 
-    _onConfig(event) {
-        event.preventDefault();
-        const resolved = this._resolve(event.currentTarget);
-        if (!resolved) return;
-        new TrackerConfigApp(resolved.actor.id, resolved.tracker.index).render(true);
+    /**
+     * Opens the maximum dialog of an actor's tracker.
+     * @param {PointerEvent} _event
+     * @param {HTMLElement} target
+     */
+    static #onConfigure(_event, target) {
+        const { actorId, trackerIndex } = target.dataset;
+        new TrackerConfigApp({ actorId, trackerIndex }).render({ force: true });
     }
 
-    async _onToggleVisibility(event) {
-        event.preventDefault();
-        const resolved = this._resolve(event.currentTarget);
-        if (!resolved) return;
-        const { actor, tracker } = resolved;
+    /**
+     * Cycles what players see of a tracker: inherit → visible → hidden → inherit.
+     * @this {TrackerStatusApp}
+     * @param {PointerEvent} _event
+     * @param {HTMLElement} target
+     */
+    static async #onToggleVisibility(_event, target) {
+        const { actor, tracker } = TrackerStatusApp.#resolve(target);
+        if (!actor) return;
 
         const current = actor.getFlag(MODULE_ID, tracker.visibilityKey) ?? 'inherit';
-        // Cycle player visibility: inherit → visible → hidden → inherit
         const next = current === 'inherit' ? 'visible' : current === 'visible' ? 'hidden' : 'inherit';
         await actor.setFlag(MODULE_ID, tracker.visibilityKey, next);
         this.render();
@@ -865,14 +850,13 @@ class TrackerStatusApp extends HandlebarsApplicationMixin(ApplicationV2) {
      * Toggles the GM-specific hidden flag for an actor's tracker.
      * This is independent of player visibility — the GM can hide a tracker from their
      * own view without affecting what players see.
-     * Triggered by a click on the `.tracker-gm-toggle` button.
-     * @param {PointerEvent} event
+     * @this {TrackerStatusApp}
+     * @param {PointerEvent} _event
+     * @param {HTMLElement} target
      */
-    async _onToggleGmVisibility(event) {
-        event.preventDefault();
-        const resolved = this._resolve(event.currentTarget);
-        if (!resolved) return;
-        const { actor, tracker } = resolved;
+    static async #onToggleGmVisibility(_event, target) {
+        const { actor, tracker } = TrackerStatusApp.#resolve(target);
+        if (!actor) return;
 
         const current = actor.getFlag(MODULE_ID, tracker.gmHiddenKey) ?? false;
         await actor.setFlag(MODULE_ID, tracker.gmHiddenKey, !current);
@@ -882,24 +866,13 @@ class TrackerStatusApp extends HandlebarsApplicationMixin(ApplicationV2) {
 
 /**
  * Per-actor dialog to adjust one tracker's max modifier (effective max = global max + modifier).
+ * Takes the actor and the tracker as the options `actorId` and `trackerIndex`, because its id, which
+ * depends on both, is settled in the parent's constructor.
  */
 class TrackerConfigApp extends HandlebarsApplicationMixin(ApplicationV2) {
-    /**
-     * @param {string} actorId - The actor whose modifier is being edited.
-     * @param {number} trackerIndex - Which character tracker (1-based) to configure.
-     * @param {object} [options={}]
-     */
-    constructor(actorId, trackerIndex, options={}) {
-        super(options);
-        this.actorId = actorId;
-        this.tracker = _getTrackerByIndex(trackerIndex) ?? CHARACTER_TRACKERS[0];
-    }
-
-    static BASE_APPLICATION = foundry.applications.api.ApplicationV2;
-
     static DEFAULT_OPTIONS = {
-        id: "tracker-config-app",
-        classes: [MODULE_ID],
+        id: `${MODULE_ID}-max-{id}`,
+        classes: [MODULE_ID, 'tracker-max-app'],
         tag: "form",
         window: {
             title: "Tracker Configuration",
@@ -908,7 +881,8 @@ class TrackerConfigApp extends HandlebarsApplicationMixin(ApplicationV2) {
         position: {
             width: 300,
             height: "auto"
-        }
+        },
+        actions: { adjust: TrackerConfigApp.#onAdjust }
     };
 
     static PARTS = {
@@ -917,10 +891,25 @@ class TrackerConfigApp extends HandlebarsApplicationMixin(ApplicationV2) {
         }
     };
 
+    _initializeApplicationOptions(options) {
+        options = super._initializeApplicationOptions(options);
+        options.uniqueId = `${options.actorId}-${options.trackerIndex}`;
+        return options;
+    }
+
+    get actor() {
+        return game.actors.get(this.options.actorId);
+    }
+
+    /** @returns {object} The {@link CHARACTER_TRACKERS} entry being configured. */
+    get tracker() {
+        return _getTrackerByIndex(this.options.trackerIndex);
+    }
+
     async _prepareContext(_options) {
-        const actor = game.actors.get(this.actorId);
-        const settings = _getSettings(this.tracker);
-        const modifier = actor?.getFlag(MODULE_ID, this.tracker.modifierKey) ?? 0;
+        const { actor, tracker } = this;
+        const settings = _getSettings(tracker);
+        const modifier = actor?.getFlag(MODULE_ID, tracker.modifierKey) ?? 0;
 
         return {
             actorName: actor?.name || "Unknown",
@@ -931,28 +920,24 @@ class TrackerConfigApp extends HandlebarsApplicationMixin(ApplicationV2) {
         };
     }
 
-    _onRender(_context, _options) {
-        this.element.querySelectorAll('.config-adjust').forEach(n => {
-            n.addEventListener('click', this._onAdjust.bind(this));
-        });
-    }
-
-    async _onAdjust(event) {
-        const actor = game.actors.get(this.actorId);
+    /**
+     * Adds the control's data-delta to the modifier.
+     * @this {TrackerConfigApp}
+     * @param {PointerEvent} _event
+     * @param {HTMLElement} target
+     */
+    static async #onAdjust(_event, target) {
+        const { actor, tracker } = this;
         if (!actor) return;
-        const action = event.currentTarget.dataset.action;
-        const settings = _getSettings(this.tracker);
-        let modifier = actor.getFlag(MODULE_ID, this.tracker.modifierKey) ?? 0;
 
-        if (action === 'increase') modifier++;
-        else if (action === 'decrease') modifier--;
-
-        const newEffectiveMax = settings.max + modifier;
+        const delta = Number(target.dataset.delta);
+        const modifier = (actor.getFlag(MODULE_ID, tracker.modifierKey) ?? 0) + delta;
+        const newEffectiveMax = _getSettings(tracker).max + modifier;
         if (newEffectiveMax < 1) return;
-        if (action === 'increase' && newEffectiveMax > MAX_POSSIBLE_VALUE) return;
+        if (delta > 0 && newEffectiveMax > MAX_POSSIBLE_VALUE) return;
 
-        await actor.setFlag(MODULE_ID, this.tracker.modifierKey, modifier);
-        await _applyMax(actor, this.tracker);
+        await actor.setFlag(MODULE_ID, tracker.modifierKey, modifier);
+        await _applyMax(actor, tracker);
 
         this.render();
         if (trackerStatusApp) trackerStatusApp.render();
