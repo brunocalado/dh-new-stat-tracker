@@ -75,7 +75,7 @@ Each character tracker has its own name, icon, colors, maximum value, sounds, ch
 
 # Installation
 
-It needs Foundry VTT v14 and the Daggerheart system 2.10.13 or later.
+It needs Foundry VTT v14 and the Daggerheart system 2.14.1 or later.
 
 1. Copy this link:
 
@@ -118,6 +118,7 @@ https://github.com/brunocalado/dh-new-stat-tracker/releases/latest/download/modu
 | 🎲 [**Stats**](https://github.com/brunocalado/daggerheart-stats) | Tracks dice rolls from GM and Players. |
 | 🧠 [**Stats Toolbox**](https://github.com/brunocalado/dh-statblock-importer) | Import actors using a statblock. |
 | 🛒 [**Store**](https://github.com/brunocalado/daggerheart-store) | A dynamic, interactive, and fully configurable in-game store. |
+| 🔍 [**Unidentified**](https://github.com/brunocalado/dh-unidentified) | Obfuscates item names and descriptions until they are identified by the players. |
 | 🌌 [**Void**](https://github.com/brunocalado/the-void-unofficial) | Unofficial module that brings The Void playtesting content — experimental classes, subclasses, ancestries, communities, adversaries, loot, weapons, and more. |
 
 # 🗺️ Adventures
