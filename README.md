@@ -18,9 +18,9 @@ A left click on a pip marks up to it, and a right click removes one. Each tracke
 
 When a tracker reaches its maximum, the module plays a sound and whispers a chat card to the GM. An inverted tracker counts down instead and alerts when it reaches zero. With verbose mode on, every change also goes to the GM's chat.
 
-Rules change the character's numbers as the tracker moves. A rule runs when a pip is marked, unmarked, or when the tracker reaches its maximum or minimum, and it adds or removes 1 from Hope max, HP max, Stress max, Scars, Evasion, or the bonus to spellcast rolls. The change is an Active Effect on the character, and it is undone when the tracker moves back.
+Rules change the character's numbers as the tracker moves. A rule runs when a pip is marked, unmarked, or when the tracker reaches its maximum or minimum, and it adds or removes 1 from Hope max, HP max, Stress max, Scars, Evasion, the bonus to spellcast rolls, damage with Hope, damage with Fear, or the target's Major or Severe threshold. Removing from the target's threshold makes the character's hits count as Major or Severe sooner. The change is an Active Effect on the character, and it is undone when the tracker moves back.
 
-Adversaries have their own tracker with separate settings. Only the GM sees it. Its rules change Stress, HP, the attack roll bonus, the critical threshold, physical or magical damage, and the Major and Severe thresholds.
+Adversaries have their own tracker with separate settings. Only the GM sees it. Its rules change Stress, HP, the attack roll bonus, the critical threshold, physical or magical damage, the adversary's own Major and Severe thresholds, and those of its target.
 
 The GM can hide a tracker from players for everyone, or per character, and can turn on **GM Only Mode** so that players cannot change the values on their own sheets.
 

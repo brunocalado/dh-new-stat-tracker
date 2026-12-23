@@ -1,6 +1,8 @@
 # Unreleased
 
 - [Breaking][Changed] Requires Daggerheart system 2.14.1 or later.
+- [Added] Rule targets for the target's Major and Severe thresholds, on characters and adversaries. Removing from them makes the actor's hits count as Major or Severe sooner.
+- [Added] Rule targets for damage with Hope and damage with Fear, on characters.
 - [Fixed] Rule effects keep the right amount when a tracker's maximum is lowered or raised, when several pips change at once, and when pips are clicked quickly.
 - [Fixed] Rules on adversaries no longer mix up two tokens of the same adversary.
 - [Changed] A duplicated or imported actor keeps its tracker values instead of starting over.

@@ -13,6 +13,16 @@
 
 import { MODULE_ID } from './constants.js';
 
+// Read from the attacker and added to the target's thresholds, so a negative value favors the
+// attacker. "Remove" is left as it reads, not turned around as in Critical: the label names the
+// target's threshold, and removing from it is what happens.
+const TARGET_THRESHOLDS = {
+    targetMajorThreshold: { label: "Target's Major Threshold", name: "DHStatTracker: Target's Major Threshold",
+        key: 'system.rules.attack.damage.modifyDamageThresholds.major' },
+    targetSevereThreshold: { label: "Target's Severe Threshold", name: "DHStatTracker: Target's Severe Threshold",
+        key: 'system.rules.attack.damage.modifyDamageThresholds.severe' }
+};
+
 // The system keeps one flat roll bonus and one flat damage bonus; what a bonus applies to (an
 // action type, a damage type) is an effect conditional, not a sub-key of the path.
 // `label` is the option in the rules tab, `name` the name of the effect.
@@ -23,7 +33,13 @@ export const CHARACTER_RULE_TARGETS = {
     scars: { label: 'Scars', name: 'DHStatTracker: Scars', key: 'system.scars' },
     evasion: { label: 'Evasion', name: 'DHStatTracker: Evasion', key: 'system.evasion' },
     spellcasting: { label: 'Spellcasting', name: 'DHStatTracker: Spellcasting', key: 'system.bonuses.roll.bonus',
-        conditionals: [{ type: 'actionType', actionTypes: ['spellcast'] }] }
+        conditionals: [{ type: 'actionType', actionTypes: ['spellcast'] }] },
+    // Only characters roll duality dice, so only they have these two.
+    hopeDamage: { label: 'Damage with Hope', name: 'DHStatTracker: Damage with Hope', key: 'system.bonuses.damage.bonus',
+        conditionals: [{ type: 'duality', dualityType: 'hope' }] },
+    fearDamage: { label: 'Damage with Fear', name: 'DHStatTracker: Damage with Fear', key: 'system.bonuses.damage.bonus',
+        conditionals: [{ type: 'duality', dualityType: 'fear' }] },
+    ...TARGET_THRESHOLDS
 };
 
 export const ADVERSARY_RULE_TARGETS = {
@@ -37,7 +53,8 @@ export const ADVERSARY_RULE_TARGETS = {
     magicalDmg: { label: 'Magical Damage', name: 'DHStatTracker: Magical Damage', key: 'system.bonuses.damage.bonus',
         conditionals: [{ type: 'damageType', damageType: 'magical' }] },
     majorThreshold: { label: 'Major Threshold', name: 'DHStatTracker: Major Threshold', key: 'system.damageThresholds.major' },
-    severeThreshold: { label: 'Severe Threshold', name: 'DHStatTracker: Severe Threshold', key: 'system.damageThresholds.severe' }
+    severeThreshold: { label: 'Severe Threshold', name: 'DHStatTracker: Severe Threshold', key: 'system.damageThresholds.severe' },
+    ...TARGET_THRESHOLDS
 };
 
 /** What sets a rule off, and what it does then, with the options shown in the rules tab. */
