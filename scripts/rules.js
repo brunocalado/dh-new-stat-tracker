@@ -25,6 +25,8 @@ const TARGET_THRESHOLDS = {
 
 // The system keeps one flat roll bonus and one flat damage bonus; what a bonus applies to (an
 // action type, a damage type) is an effect conditional, not a sub-key of the path.
+// The system's own `bonus` change type does not replace this: its `damageType` adds a type to the
+// damage instead of limiting the bonus to that type.
 // `label` is the option in the rules tab, `name` the name of the effect.
 export const CHARACTER_RULE_TARGETS = {
     hope: { label: 'Hope Max', name: 'DHStatTracker: Hope', key: 'system.resources.hope.max' },
