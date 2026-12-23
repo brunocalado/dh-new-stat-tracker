@@ -9,6 +9,7 @@
 - [Changed] The settings windows use Foundry's own file and volume pickers.
 - [Fixed] Names with characters such as `<` or `&` no longer break the chat card.
 - [Fixed] The maximum dialog can be open for more than one character at a time.
+- [Fixed] The **Chat Card Background** image shows on the chat card. Before, its address was wrong and the card stayed plain.
 
 
 # 0.2.0

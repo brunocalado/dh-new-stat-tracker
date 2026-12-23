@@ -1,8 +1,9 @@
-<div class="dh-new-stat-tracker-chat-card" style="--chat-shadow-color: {{shadowColor}};{{#if image}} --chat-bg-image: url('{{image}}');{{/if}}">
+<div class="dh-new-stat-tracker-chat-card" style="--chat-shadow-color: {{shadowColor}};">
     <header class="card-header flexrow">
         <h3 class="noborder">{{title}}</h3>
     </header>
-    <div class="card-content">
+    {{!-- Set here and not through a CSS variable: there the path would be read from the stylesheet's folder. --}}
+    <div class="card-content"{{#if image}} style="background-image: url(&quot;{{image}}&quot;);"{{/if}}>
         <div class="card-overlay"></div>
         <div class="card-body">
             <div class="actor-name">{{actorName}}</div>

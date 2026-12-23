@@ -41,7 +41,6 @@
     & .card-content {
         /* Dark background ensures the overlay + glow effect reads correctly */
         background-color: #333;
-        background-image: var(--chat-bg-image, none);
         background-repeat: no-repeat;
         background-position: center;
         background-size: cover;
