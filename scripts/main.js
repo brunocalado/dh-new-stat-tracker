@@ -541,7 +541,7 @@ function _injectAdversaryAttribute(form, actor) {
     const current = actor.getFlag(MODULE_ID, ADV_FLAG_KEY) ?? 0;
     const effectiveMax = settings.max;
 
-    const tagsEl = form.querySelector('.tags');
+    const tagsEl = form.querySelector('.adversary-header-sheet .tags');
     if (!tagsEl) return;
 
     const existingSection = tagsEl.parentElement.querySelector('.dh-new-stat-tracker-section--adversary');

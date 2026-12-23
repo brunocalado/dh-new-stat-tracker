@@ -1,3 +1,8 @@
+# Unreleased
+
+- [Breaking][Changed] Requires Daggerheart system 2.14.1 or later.
+
+
 # 0.2.0
 
 - [Added] Compatibility with Daggerheart: Nice Sheets: character trackers show in the Nice sheet's sidebar, styled as its resource tracks and colored with each tracker's color.
