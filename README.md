@@ -95,7 +95,7 @@ https://github.com/brunocalado/dh-new-stat-tracker/releases/latest/download/modu
 
 **Disclaimer:** This module is an independent creation and is not affiliated with Darrington Press.
 
-**Disclaimer:** This is a fork from this [Link](https://github.com/Tristyn159/daggerheart-foundry-tools/tree/Main/modules/new-stat-tracker).
+**Disclaimer:** This is a fork of the new-stat-tracker module from daggerheart-foundry-tools, by Tristyn159 on GitHub.
 
 # 🧰 My Daggerheart Modules
 
